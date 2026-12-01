@@ -1,2 +1,0 @@
-# MRP-TWAY-Delivery
-Delivery
