@@ -1,0 +1,90 @@
+<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="./bridge.js"></script><script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script><title>Packing & Delivery V4</title><style>
+*{box-sizing:border-box}body{font:16px system-ui,sans-serif;background:#eff4f4;color:#123746;margin:0}main{max-width:600px;margin:auto;padding:20px}
+header{border-bottom:3px solid #14847e}h1{font-size:1.6rem}form{background:white;padding:18px;border-radius:12px;margin:14px 0}
+label{display:block;margin:10px 0;font-weight:600}input,select,button{width:100%;padding:10px;border:1px solid #8da8ad;border-radius:6px;font:inherit}
+button{background:#126b67;color:white;margin-top:10px;cursor:pointer}output{white-space:pre-line;display:block;font-weight:600}button:disabled{opacity:.5}[hidden]{display:none!important}</style>
+<main><header><h1>Packing & Delivery</h1></header><form id="form">
+<label>Apps Script URL (/exec)<input id="endpoint" type="url" required></label><label>รหัสตามหน้าที่<input id="key" type="password" required></label>
+<label>งาน<select id="action"><option value="LOOK">ตรวจยอดตาม Order</option><option value="PACK">ยืนยัน Packing</option><option value="LOAD">โหลดสินค้าเข้า Trip</option><option value="DEPART">รถออก / ลูกค้ารับสินค้า</option><option value="CREATE">สร้างเที่ยวรถ</option><option value="FREIGHT">ยืนยันค่ารถจริง</option><option value="CLOSE">ส่งถึง / ปิดเที่ยว</option></select></label>
+<label data-for="LOOK PACK LOAD BEGIN HOLD">สแกนหรือพิมพ์ Order No.<input id="order"></label><button type="button" id="cameraOpen">สแกน Order ด้วยกล้อง</button>
+<small id="preview" aria-live="polite"></small>
+<label data-for="HOLD">เหตุผลที่ Hold<input id="reason"></label>
+<label data-for="CREATE FREIGHT LOAD DEPART CLOSE">Trip No.<input id="trip"></label>
+<label data-for="CREATE">รูปแบบส่ง<select id="mode"><option>รถรับจ้าง</option><option>รถบริษัท</option><option>ลูกค้ารับเอง</option><option>Courier</option></select></label>
+<label data-for="CREATE">รถ / ทะเบียน<input id="vehicle"></label>
+<label data-for="CREATE">เส้นทาง / ปลายทาง<input id="route"></label>
+<label data-for="CREATE">ความจุรถ (CBM)<input type="number" step="any" min="0" id="capacity"></label>
+<label data-for="CREATE">พิกัดน้ำหนัก (kg)<input type="number" step="any" min="0" id="weightLimit"></label>
+<label data-for="CREATE">แบ่งค่ารถตาม<select id="basis"><option>CBM</option><option>Kg</option><option>Packs</option></select></label>
+<label data-for="CREATE FREIGHT">ค่ารถทั้งเที่ยว (บาท) · เว้นว่างขณะสร้างได้<input type="number" step=".01" min="0" id="freight"></label>
+<label data-for="PACK LOAD">จำนวนชิ้นจริง<input type="number" min="1" step="1" id="pcs"></label>
+<label data-for="PACK LOAD">พาเลทจริง · เว้นว่างเพื่อใช้ STD<input type="number" min=".001" step="any" id="packs"></label>
+<label data-for="PACK LOAD">CBM จริงหากต่างจาก STD<input type="number" min="0" step="any" id="cbm"></label>
+<label data-for="PACK LOAD">น้ำหนักจริงหากต่างจาก STD (kg)<input type="number" min="0" step="any" id="kg"></label>
+<label data-for="LOAD">เลขใบส่งของ<input id="document"></label>
+<button id="save">ยืนยันรายการ</button></form><output id="msg" aria-live="polite"></output><dialog id="camera"><div id="reader" style="width:min(76vw,400px)"></div><p id="cameraMsg"></p><button type="button" id="cameraClose">ปิดกล้อง</button></dialog></main>
+<script>
+const get=id=>document.getElementById(id),fields=Array.from(document.querySelectorAll('[data-for]'));
+get('action').add(new Option('เริ่ม Packing / ปลด Hold','BEGIN'));get('action').add(new Option('Hold เพื่อตรวจสอบ','HOLD'));
+get('endpoint').value=localStorage.getItem('twth-delivery-endpoint')||'';
+const keyName='TWTH-V4-delivery:'+location.pathname;
+function rpc(payload){
+  const endpoint=get('endpoint').value.trim();
+  localStorage.setItem('twth-delivery-endpoint',endpoint);
+  return twthCall(endpoint,'delivery',get('key').value,'',payload);
+}
+let scanner;
+const dialog=get('camera');
+get('cameraClose').onclick=()=>dialog.close();
+dialog.addEventListener('close',async()=>{
+  const current=scanner;
+  if(!current?.isScanning)return;
+  try{await current.stop();current.clear();}finally{scanner=null;}
+});
+get('cameraOpen').onclick=async()=>{
+  if(scanner)return;
+  dialog.showModal();get('cameraMsg').textContent='กำลังเปิดกล้อง';
+  try{
+    scanner=new Html5Qrcode('reader');
+    let accepted=false;
+    await scanner.start({facingMode:'environment'},{fps:10},value=>{
+      if(accepted||!dialog.open)return;accepted=true;
+      get('order').value=value.trim();dialog.close();get('order').dispatchEvent(new Event('change'));
+    },()=>{});
+    if(!dialog.open&&scanner?.isScanning){await scanner.stop();scanner.clear();scanner=null;}
+    get('cameraMsg').textContent='วางบาร์โค้ดหน้ากล้อง';
+  }catch(error){scanner=null;get('cameraMsg').textContent=String(error);}
+};
+
+let pending=JSON.parse(localStorage.getItem(keyName)||'null');
+function render(){fields.forEach(el=>el.hidden=!el.dataset.for.split(' ').includes(get('action').value));}
+function restore(){if(pending){get('action').value=pending.action;Object.entries(pending).forEach(([k,v])=>{if(k!=='id'&&get(k))get(k).value=v;});get('msg').value='มีรายการรอยืนยัน กดส่งซ้ำด้วยรหัสเดิม';}render();}
+get('action').onchange=render;restore();
+let spec=null,lookupSequence=0;
+function preview(){
+  if(!spec){get('preview').textContent='';return;}
+  const n=Number(get('pcs').value),packs=spec.standard&&n>0?Math.ceil(n/spec.standard):null;
+  get('preview').textContent=spec.FG+' · '+spec.Model+' | พร้อมแพ็ค '+(spec.Good-spec.Packed)+' | พร้อมโหลด '+(spec.Packed-spec.Loaded)+(packs?' | STD '+packs+' พาเลท':'');
+}
+get('pcs').oninput=preview;
+get('order').onchange=async()=>{
+  const sequence=++lookupSequence;spec=null;preview();
+  if(!get('key').value||!get('order').value)return;
+  try{const r=await rpc({action:'LOOK',order:get('order').value.trim()});
+    if(sequence===lookupSequence){spec=r;preview();}}catch(e){get('msg').value=e.message;}
+};
+get('form').onsubmit=async e=>{
+  e.preventDefault();const button=get('save');button.disabled=true;
+  try{
+    const action=get('action').value,p={action};
+    fields.filter(el=>!el.hidden).forEach(el=>{const f=el.querySelector('input,select');p[f.id]=f.value.trim();});
+    if(pending){const {id,endpoint,...old}=pending;if(endpoint!==get('endpoint').value.trim())throw Error('รายการค้างเป็นของ URL อื่น');if(JSON.stringify(old)!==JSON.stringify(p))throw Error('ยังมีรายการค้าง ยืนยันรายการเดิมก่อน');p.id=id;}
+    else if(action!=='LOOK'){p.id=crypto.randomUUID();pending={...p,endpoint:get('endpoint').value.trim()};localStorage.setItem(keyName,JSON.stringify(p));}
+    const result=await rpc(p);
+    pending=null;localStorage.removeItem(keyName);
+    get('msg').value=typeof result==='string'?result:result.FG+' · '+result.Model+'\nGood '+result.Good+' | แพ็คแล้ว '+result.Packed+' | จัดเข้าเที่ยวแล้ว '+result.Loaded+'\nมาตรฐาน '+(result.standard||'รอตรวจ')+' ชิ้น/พาเลท';
+  }catch(err){get('msg').value=err.message;if(String(err.message).includes('ตรวจข้อมูล:')){pending=null;localStorage.removeItem(keyName);}}
+  finally{button.disabled=false;}
+};
+</script></html>
