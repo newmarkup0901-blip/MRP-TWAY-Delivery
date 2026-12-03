@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#153e3a">
+  <meta name="referrer" content="no-referrer">
+  <title>ภาพรวมโรงงาน · TWTH</title>
+  <link rel="stylesheet" href="manager.css">
+  <script defer src="bridge.js"></script>
+  <script defer src="auth.js"></script>
+  <script defer src="manager-quote.js"></script>
+  <script defer src="manager-demo.js"></script>
+  <script defer src="manager.js"></script>
+</head>
+<body>
+<header class="mast"><div class="wrap banner">
+  <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>TWTH <span class="divider">/</span><span class="brand-sub">ฝ่ายบริหารการผลิต</span></div>
+  <button class="quiet" type="button" id="logout" hidden>ออกจากระบบ</button>
+</div></header>
+<main class="wrap">
+  <section id="login" class="login">
+    <div class="login-copy"><p class="kicker">TWTH · V4</p><h1>ภาพรวมโรงงาน</h1><p>ติดตามการผลิต กำไร และต้นทุนที่เกินแผนของแต่ละ Order</p></div>
+    <form id="loginForm" class="panel login-form">
+      <h2>เข้าสู่ระบบหัวหน้างาน</h2>
+      <label>Apps Script URL <input id="endpoint" type="url" placeholder="https://script.google.com/macros/s/…/exec" required autocomplete="off" spellcheck="false"></label>
+      <label>Username<input id="username" required autocomplete="username" maxlength="48"></label><label>Password<input id="password" type="password" required autocomplete="current-password" maxlength="72"></label>
+      <button type="button" id="testConnection">ทดสอบการเชื่อมต่อ</button>
+      <button class="primary" type="submit">เปิด Dashboard</button>
+      <button type="button" id="demo">ดูตัวอย่างด้วยข้อมูลจำลอง</button>
+      <p id="loginStatus" role="status"></p>
+    </form>
+  </section>
+  <div id="workspace" hidden>
+    <p id="demoBanner" hidden>โหมดทดลอง · ตัวเลขเป็นข้อมูลจำลอง การแก้ค่ามีผลเฉพาะการทดลองครั้งนี้</p>
+    <div class="intro"><div><p class="kicker">TWTH · V4</p><h1>ภาพรวมโรงงาน</h1></div>
+      <div class="sync"><span id="asOf"></span><button type="button" id="refreshData">อ่านข้อมูลล่าสุด</button></div>
+    </div>
+    <nav class="tabs" aria-label="หน้ารายงาน">
+      <button data-tab="overview" aria-current="page">ภาพรวม</button><button data-tab="alerts">แจ้งเตือน <span id="alertCount" class="counter">0</span></button><button data-tab="settings">ตั้งค่า</button>
+    </nav>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <div id="filters" class="panel filters">
+      <label>Order No.<select id="filterOrder"><option value="">ทุก Order</option></select></label>
+      <label>FG Code<select id="filterFG"><option value="">ทุก FG</option></select></label>
+      <label>วันเริ่มผลิต ตั้งแต่<input id="dateFrom" type="date"></label>
+      <label>ถึงวันที่<input id="dateTo" type="date"></label>
+      <button type="button" id="clearFilters">ล้างตัวกรอง</button>
+    </div>
+    <section id="overview" class="page">
+      <div id="metrics" class="metrics"></div>
+      <div class="charts">
+        <section class="panel"><h2>กำไรราย Order</h2><p class="sub">เรียงจากกำไรต่ำสุด · สูงสุด 8 Order ที่มีต้นทุนครบ</p><div id="profitChart" class="plot"></div></section>
+        <section class="panel"><h2>ต้นทุนที่เกินแผน</h2><p class="sub">รวมเฉพาะส่วนที่เกินของแต่ละ Order ตามหมวด · บาท</p><div id="varianceChart" class="plot"></div></section>
+        <section class="panel"><h2>กำลังผลิตที่วัดได้</h2><p class="sub">FG สำเร็จ ÷ ชั่วโมง Run รวมของ Order · 8 อันดับแรก</p><div id="capacityChart" class="plot"></div></section>
+        <section class="panel"><h2>สถานะสินค้า</h2><p class="sub">ยอดสะสมของ Order ที่เลือก · ชิ้น</p><div id="stockChart" class="plot"></div></section>
+      </div>
+      <section class="panel details"><h2>รายละเอียดราย Order</h2><div class="scroll" tabindex="0" aria-label="ตาราง Order เลื่อนซ้ายขวา"><table><thead><tr><th>Order / FG</th><th>สถานะผลิต</th><th>Good</th><th>แพ็ค</th><th>ส่งจริง</th><th>ยอดขาย (฿)</th><th>กำไร (฿)</th><th>Margin</th></tr></thead><tbody id="orderRows"></tbody></table></div></section>
+    </section>
+    <section id="alerts" class="page" hidden>
+      <div class="split-head"><div><h2>รายการที่ต้องตรวจสอบ</h2><p class="sub">อ้างอิงยอดส่งจริงและเกณฑ์ต้นทุนของโรงงาน</p></div>
+        <label>ระดับ<select id="severity"><option value="">ทุกระดับ</option><option value="critical">เร่งด่วน</option><option value="warning">ติดตาม</option><option value="missing">รอข้อมูล</option></select></label></div>
+      <div class="panel"><h3>ตาม Order ที่เลือก</h3><div id="orderAlerts" class="alert-list"></div></div>
+      <div class="panel"><h3>ค่ารถทุกเที่ยว</h3><p class="sub">แสดงเที่ยวรถทั้งโรงงาน</p><div id="tripAlerts" class="alert-list"></div></div>
+    </section>
+    <section id="settings" class="page" hidden>
+      <div class="settings-grid">
+        <form class="panel" id="thresholdForm"><h2>เกณฑ์แจ้งเตือนต้นทุน</h2><p class="sub">วัดเปอร์เซ็นต์ที่ต้นทุนเกินแผนของหมวดนั้น</p>
+          <label>เหลืองเมื่อเกิน (%)<input id="yellow" type="number" min="0" step="any" required></label>
+          <label>แดงเมื่อเกิน (%)<input id="red" type="number" min="0" step="any" required></label>
+          <button class="primary">ตรวจค่าก่อนบันทึก</button>
+        </form>
+        <form class="panel" id="wageForm"><h2>ค่าแรงต่อชั่วโมง</h2><p class="sub">แก้อัตรารายคน แล้วกดคำนวณย้อนหลังเมื่อพร้อม</p>
+          <label>พนักงาน<select id="employee" required></select></label>
+          <label>ค่าแรงใหม่ (บาท/ชั่วโมง)<input id="rate" type="number" min="0" step="any" required></label>
+          <button class="primary">ตรวจค่าแรงก่อนบันทึก</button>
+        </form>
+        <div class="panel"><h2>คำนวณค่าแรงย้อนหลัง</h2><p class="sub">นำอัตราปัจจุบันไปคำนวณ LaborCost ใน Summary และอัปเดตต้นทุนราย Order</p><button id="refreshLabor" type="button">ตรวจสอบก่อนคำนวณ</button></div>
+        <div class="panel"><h2>อัปเดตหน้ารายงาน</h2><label class="check"><input type="checkbox" id="autoRead">อ่านรายงานทุก 2 นาที ขณะเปิดดู</label></div>
+      </div>
+      <section id="quoteEditor"></section>
+    </section>
+  </div>
+</main>
+<dialog id="confirmation" aria-labelledby="confirmTitle"><h2 id="confirmTitle"></h2><p id="confirmBody"></p><div class="actions"><button id="cancelAction">กลับไปแก้</button><button class="primary" id="confirmAction">ยืนยัน</button></div></dialog>
+</body></html>
